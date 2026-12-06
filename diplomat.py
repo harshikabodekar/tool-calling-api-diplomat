@@ -1,7 +1,8 @@
 import os
 import re
-import requests
 import time
+import requests
+import xml.etree.ElementTree as ET
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -16,7 +17,7 @@ def get_github_repos(username: str) -> dict:
     url = f"https://api.github.com/users/{username}/repos?sort=pushed&per_page=10"
     token = os.environ.get("GITHUB_TOKEN")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
-    res = requests.get(url, headers=headers,  timeout=10,)
+    res = requests.get(url, headers=headers, timeout=10)
     res.raise_for_status()
     repos = [
         {
@@ -66,15 +67,48 @@ def search_remote_jobs(keyword: str) -> dict:
     return {"jobs": matches[:5]}
 
 
+def search_arxiv_papers(topic: str) -> dict:
+    """Search the latest arXiv research papers about a topic like 'agentic ai' or 'tool calling'. Returns title, authors, date, summary and link."""
+    res = requests.get(
+        "https://export.arxiv.org/api/query",
+        params={
+            "search_query": f'all:"{topic}"',
+            "start": 0,
+            "max_results": 5,
+            "sortBy": "submittedDate",
+            "sortOrder": "descending",
+        },
+        timeout=15,
+    )
+    res.raise_for_status()
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    root = ET.fromstring(res.text)
+    papers = []
+    for entry in root.findall("a:entry", ns):
+        papers.append(
+            {
+                "title": " ".join(entry.find("a:title", ns).text.split()),
+                "authors": [au.find("a:name", ns).text for au in entry.findall("a:author", ns)][:3],
+                "published": entry.find("a:published", ns).text[:10],
+                "summary": " ".join(entry.find("a:summary", ns).text.split())[:500] + "...",
+                "link": entry.find("a:id", ns).text,
+            }
+        )
+    print("RAW PAPERS:", papers)
+    return {"papers": papers}
+
+
 MODEL = "gemini-3.5-flash-lite"
 
 TOOLS = {
     "get_github_repos": get_github_repos,
     "search_remote_jobs": search_remote_jobs,
+    "search_arxiv_papers": search_arxiv_papers,
 }
 
 config = types.GenerateContentConfig(
-    tools=[get_github_repos, search_remote_jobs],
+    system_instruction="Use only facts from tool results. Never put quote marks around text unless it is copied exactly from a tool result. If a tool fails, say so and do not suggest other sources.",
+    tools=[get_github_repos, search_remote_jobs, search_arxiv_papers],
     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
 )
 
@@ -114,4 +148,4 @@ def run_agent(question, max_steps=6):
     return "stopped: too many steps"
 
 
-print(run_agent("find me 5 remote python ai jobs"))
+print(run_agent("find 3 latest papers on agentic ai and tell me which one would make a good linkedin post"))
