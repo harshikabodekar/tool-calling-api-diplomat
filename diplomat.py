@@ -28,7 +28,9 @@ def get_github_repos(username: str) -> dict:
         }
         for r in res.json()
     ]
-    print("RAW:", repos)
+    print("\n--- RAW GITHUB REPOS ---")
+    for r in repos:
+        print(f"  {r['name']:<45} {str(r['language']):<12} {r['last_push'][:10]}")
     return {"repos": repos}
 
 
@@ -63,7 +65,9 @@ def search_remote_jobs(keyword: str) -> dict:
             )
     scored.sort(key=lambda x: x[0], reverse=True)
     matches = [item for score, item in scored]
-    print("RAW JOBS:", repr(keyword), "->", len(matches), "matches out of", len(jobs), "jobs")
+    print(f"\n--- RAW JOBS: {keyword!r} -> {len(matches)} of {len(jobs)} jobs ---")
+    for m in matches[:5]:
+        print(f"  [{m['words_matched']}] {m['title']} @ {m['company']}")
     return {"jobs": matches[:5]}
 
 
@@ -94,7 +98,9 @@ def search_arxiv_papers(topic: str) -> dict:
                 "link": entry.find("a:id", ns).text,
             }
         )
-    print("RAW PAPERS:", papers)
+    print(f"\n--- RAW PAPERS: {topic!r} -> {len(papers)} papers ---")
+    for p in papers:
+        print(f"  {p['published']}  {p['title'][:70]}")
     return {"papers": papers}
 
 
@@ -107,7 +113,7 @@ TOOLS = {
 }
 
 config = types.GenerateContentConfig(
-    system_instruction="Use only facts from tool results. Never put quote marks around text unless it is copied exactly from a tool result. If a tool fails, say so and do not suggest other sources.",
+    system_instruction="Use only facts from tool results. Never put quote marks around text unless it is copied exactly from a tool result. If a tool fails, say so and do not suggest other sources.When asked to match jobs to my repos: first call get_github_repos, then call search_remote_jobs with single-word keywords taken from the repo languages, and say which keyword gave which jobs.If the same job appears under several keywords, list it once and mention all the matching keywords.",
     tools=[get_github_repos, search_remote_jobs, search_arxiv_papers],
     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
 )
@@ -139,7 +145,7 @@ def run_agent(question, max_steps=6):
         result_parts = []
         for call in calls:
             args = dict(call.args)
-            print(f"[step {step}] calling {call.name} with {args}")
+            print(f"\n[step {step}] calling {call.name} with {args}")
             result = call_tool_with_retry(call.name, args)
             result_parts.append(
                 types.Part.from_function_response(name=call.name, response=result)
@@ -148,4 +154,4 @@ def run_agent(question, max_steps=6):
     return "stopped: too many steps"
 
 
-print(run_agent("find 3 latest papers on agentic ai and tell me which one would make a good linkedin post"))
+print(run_agent("look at my latest github repos (username harshikabodekar), then find remote jobs that match the languages i've used"))
